@@ -123,6 +123,18 @@ $ jq '.[0]' pkg/taon/testdata/example.json | taon -c seq,word,bool
 +------+---------------------+
 ```
 
+For nested JSON, use `doc.*` to select every field under `doc` or `*._id`
+to select nested fields ending in `._id`. A bare name like `_id` matches
+the top-level name first and falls back to nested matches when it is absent.
+Quote the list so the shell leaves the asterisks alone.
+
+```sh
+$ taon -c 'key,doc.*' pkg/taon/testdata/data_deep.json
+```
+
+Each selector expands in alphabetical order across all records. Overlapping
+matches appear once, and missing fields stay blank.
+
 ### Markdown
 
 Print a table as markdown:

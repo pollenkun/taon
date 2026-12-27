@@ -249,3 +249,53 @@ func TestErrorMiscJSONArray(t *testing.T) {
 		t.Error("Expecting error, got nil")
 	}
 }
+
+func TestNestedColumns(t *testing.T) {
+	t.Setenv("COLUMNS", "158")
+	table := NewTable()
+	table.SetColumns(Columns{"seq", "doc.*", "*._id"})
+	input := `[{"seq":1,"doc":{"name":"one","_id":"a"}},{"seq":2,"doc":{"info":{"rank":7}},"other":{"_id":"b"}}]`
+	if err := table.Render(bytes.NewBufferString(input), io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	headers := []string{"seq", "doc._id", "doc.info.rank", "doc.name", "other._id"}
+	rows := [][]string{{"1", "a", "", "one", ""}, {"2", "", "7", "", "b"}}
+	if !reflect.DeepEqual(table.headers, headers) || !reflect.DeepEqual(table.rows, rows) {
+		t.Fatalf("got headers %v and rows %v, want %v and %v", table.headers, table.rows, headers, rows)
+	}
+}
+
+func TestNestedObjectColumns(t *testing.T) {
+	t.Setenv("COLUMNS", "158")
+	table := NewTable()
+	table.SetModeMarkdown()
+	table.SetColumns(Columns{"_id", "items.*", "missing"})
+	input := `{"doc":{"_id":"a"},"other":{"_id":"b"},"items":[1,2],"notitems":3}`
+	if err := table.Render(bytes.NewBufferString(input), io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	want := [][]string{{"doc._id", "a"}, {"other._id", "b"}, {"items.0", "1"}, {"items.1", "2"}, {"missing", ""}}
+	if !reflect.DeepEqual(table.rows, want) {
+		t.Fatalf("got %v, want %v", table.rows, want)
+	}
+
+	// An exact key takes priority over matches in nested objects.
+	if err := table.Render(bytes.NewBufferString(`{"_id":"top","doc":{"_id":"a"}}`), io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(table.rows[0], []string{"_id", "top"}) || len(table.rows) != 3 {
+		t.Fatalf("unexpected rows: %v", table.rows)
+	}
+}
+
+func TestNoColumnsToDisplay(t *testing.T) {
+	for _, input := range []string{"[]", "[{}]"} {
+		var output bytes.Buffer
+		if err := NewTable().Render(bytes.NewBufferString(input), &output); err != nil {
+			t.Fatal(err)
+		}
+		if output.Len() != 0 {
+			t.Fatalf("expected no output for %s, got %q", input, output.String())
+		}
+	}
+}

@@ -5,9 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"maps"
-	"slices"
-	"sort"
 
 	"github.com/alexeyco/simpletable"
 )
@@ -57,7 +54,7 @@ func (t *Table) Render(r io.Reader, w io.Writer) error {
 		t.buildObject(obj)
 	case '[':
 		// It's an array
-		list := make([]any, 0)
+		list := make([]map[string]string, 0)
 
 		// discard opening token
 		if _, err := decoder.ReadToken(); err != nil {
@@ -83,6 +80,9 @@ func (t *Table) Render(r io.Reader, w io.Writer) error {
 		return fmt.Errorf("unexpected token, expected '{' or '[', but got %q", k)
 	}
 
+	if len(t.headers) == 0 {
+		return nil
+	}
 	table := simpletable.New()
 
 	for _, header := range t.headers {
@@ -172,31 +172,11 @@ func parseInternal(d *jsontext.Decoder, out map[string]string, prefix string) er
 }
 
 // renderObject generates ascii table for object data
-func (t *Table) buildObject(records map[string]string) error {
-	keys := t.columns
-	if len(keys) == 0 {
-		for key := range records {
-			keys = append(keys, key)
-		}
-		// otherwise we can't guarantee stable rows order
-		sort.Strings(keys)
-	}
-
-	lookup := make(map[string]bool)
-	if len(t.columns) > 0 {
-		for _, k := range t.columns {
-			lookup[k] = true
-		}
-	}
-
+func (t *Table) buildObject(records map[string]string) {
+	keys := t.columns.resolve(records)
 	columns := []int{len(titleKeys), len(titleVals)}
 	rows := make([][]string, 0)
 	for _, key := range keys {
-		if len(lookup) > 0 {
-			if _, ok := lookup[key]; !ok {
-				continue
-			}
-		}
 		value := records[key]
 
 		columns[0] = max(columns[0], len(key))
@@ -217,26 +197,14 @@ func (t *Table) buildObject(records map[string]string) error {
 
 	t.headers = []string{titleKeys, titleVals}
 	t.rows = rows
-
-	return nil
 }
 
 // buildArray converts array of values into table struct
-func (t *Table) buildArray(records []any) error {
-	// init headers
-	headers := make([]string, 0)
-	if len(t.columns) > 0 {
-		headers = t.columns
-	} else {
-		first, ok := records[0].(map[string]string)
-		if !ok {
-			return errors.New("unsupported JSON data structure")
-		}
-
-		for key := range maps.Keys(first) {
-			headers = append(headers, key)
-		}
-		sort.Strings(headers)
+func (t *Table) buildArray(records []map[string]string) {
+	headers := t.columns.resolve(records...)
+	if len(headers) == 0 {
+		t.headers, t.rows = nil, nil
+		return
 	}
 
 	// init columns
@@ -246,19 +214,11 @@ func (t *Table) buildArray(records []any) error {
 	}
 
 	rows := make([][]string, 0)
-	for _, val := range records {
-		record, ok := val.(map[string]string)
-		if !ok {
-			return errors.New("unsupported JSON data structure")
-		}
-
+	for _, record := range records {
 		row := make([]string, len(headers))
-		for key, value := range record {
-			idx := slices.Index(headers, key)
-			if idx > -1 {
-				columns[idx] = max(columns[idx], len(value))
-				row[idx] = value
-			}
+		for idx, key := range headers {
+			row[idx] = record[key]
+			columns[idx] = max(columns[idx], len(row[idx]))
 		}
 		rows = append(rows, row)
 	}
@@ -276,6 +236,4 @@ func (t *Table) buildArray(records []any) error {
 
 	t.headers = headers
 	t.rows = rows
-
-	return nil
 }
